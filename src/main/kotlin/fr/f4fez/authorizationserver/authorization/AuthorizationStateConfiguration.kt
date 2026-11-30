@@ -35,6 +35,9 @@ class AuthorizationStateConfiguration {
     class Memory {
         @Bean
         fun authorizationService(clock: Clock): RevocableAuthorizationService = InMemoryAuthorizationService(clock)
+
+        @Bean
+        fun authorizationConsentService(): RevocableConsentService = InMemoryConsentService()
     }
 
     @Configuration
@@ -48,6 +51,10 @@ class AuthorizationStateConfiguration {
             template: StringRedisTemplate,
             clock: Clock,
         ): RevocableAuthorizationService = ValkeyAuthorizationService(template, AuthorizationJson.mapper(), clock)
+
+        @Bean
+        fun authorizationConsentService(template: StringRedisTemplate): RevocableConsentService =
+            ValkeyConsentService(template, AuthorizationJson.mapper())
     }
 
     companion object {

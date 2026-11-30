@@ -20,6 +20,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.session.FindByIndexNameSessionRepository
+import org.springframework.session.IndexResolver
+import org.springframework.session.Session
+import org.springframework.session.data.redis.config.annotation.web.http.EnableRedisIndexedHttpSession
 import java.time.Clock
 
 /**
@@ -38,10 +42,20 @@ class AuthorizationStateConfiguration {
 
         @Bean
         fun authorizationConsentService(): RevocableConsentService = InMemoryConsentService()
+
+        @Bean
+        fun userSessionRevoker(): UserSessionRevoker = UserSessionRevoker.NONE
     }
 
+    /**
+     * Spring Session's indexed repository rather than Boot's default one: only the indexed repository can find the
+     * sessions of a user. The session attributes keep Spring Session's JDK serialization: the application stores
+     * Spring Security types (security context, saved request, CSRF token, last login exception) that are all
+     * `Serializable`, while a JSON serializer would need an allowlist entry for each of them.
+     */
     @Configuration
     @ConditionalOnProperty(name = [STORE_PROPERTY], havingValue = "valkey")
+    @EnableRedisIndexedHttpSession(redisNamespace = SESSION_NAMESPACE)
     class Valkey {
         @Bean
         fun valkeyConnectionCheck(template: StringRedisTemplate) = ValkeyConnectionCheck(template)
@@ -55,10 +69,20 @@ class AuthorizationStateConfiguration {
         @Bean
         fun authorizationConsentService(template: StringRedisTemplate): RevocableConsentService =
             ValkeyConsentService(template, AuthorizationJson.mapper())
+
+        @Bean
+        fun sessionIndexResolver(): IndexResolver<Session> = NormalizedPrincipalNameIndexResolver()
+
+        @Bean
+        fun userSessionRevoker(sessions: FindByIndexNameSessionRepository<out Session>): UserSessionRevoker =
+            ValkeyUserSessionRevoker(sessions)
     }
 
     companion object {
         const val STORE_PROPERTY = "qsp.authorization.store"
+
+        /** The prefix of the session keys in Valkey. */
+        const val SESSION_NAMESPACE = "qsp:session"
     }
 }
 

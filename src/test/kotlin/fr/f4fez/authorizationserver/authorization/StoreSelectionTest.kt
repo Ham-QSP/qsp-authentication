@@ -26,7 +26,7 @@ import org.springframework.data.redis.RedisConnectionFailureException
 import org.springframework.data.redis.connection.RedisConnectionFactory
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.session.SessionRepository
-import org.springframework.session.data.redis.RedisSessionRepository
+import org.springframework.session.data.redis.RedisIndexedSessionRepository
 import org.springframework.session.web.http.SessionRepositoryFilter
 import org.testcontainers.containers.PostgreSQLContainer
 import java.net.ServerSocket
@@ -34,9 +34,11 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class StoreSelectionTest {
@@ -61,6 +63,7 @@ class StoreSelectionTest {
             assertEquals(0, context.getBeanNamesForType(SessionRepository::class.java).size)
             assertEquals(0, context.getBeanNamesForType(SessionRepositoryFilter::class.java).size)
             assertIs<InMemoryAuthorizationService>(context.getBean(RevocableAuthorizationService::class.java))
+            assertSame(UserSessionRevoker.NONE, context.getBean(UserSessionRevoker::class.java))
         }
     }
 
@@ -69,10 +72,9 @@ class StoreSelectionTest {
         start(ValkeyContainerSupport.properties()).use { context ->
             val template = context.getBean(StringRedisTemplate::class.java)
             assertEquals("PONG", template.execute { it.ping() })
-            assertIs<RedisSessionRepository>(context.getBean(SessionRepository::class.java))
+            assertIs<RedisIndexedSessionRepository>(context.getBean(SessionRepository::class.java))
             assertEquals(1, context.getBeanNamesForType(SessionRepositoryFilter::class.java).size)
 
-            val sessionsBefore = template.keys("spring:session:sessions:*").size
             val port = context.environment.getProperty("local.server.port")
             val response =
                 HttpClient.newHttpClient().send(
@@ -80,14 +82,10 @@ class StoreSelectionTest {
                     HttpResponse.BodyHandlers.discarding(),
                 )
             assertEquals(200, response.statusCode())
-            assertTrue(
-                response
-                    .headers()
-                    .firstValue("Set-Cookie")
-                    .orElse("")
-                    .startsWith("SESSION="),
-            )
-            assertEquals(sessionsBefore + 1, template.keys("spring:session:sessions:*").size)
+            val cookie = response.headers().firstValue("Set-Cookie").orElse("")
+            assertTrue(cookie.startsWith("SESSION="), cookie)
+            val sessionId = String(Base64.getDecoder().decode(cookie.substringAfter("=").substringBefore(";")))
+            assertTrue(template.hasKey("qsp:session:sessions:$sessionId"), sessionId)
         }
     }
 

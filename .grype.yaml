@@ -1,0 +1,11 @@
+# Vulnerabilities accepted on purpose. Each entry needs a reason and a way out.
+ignore:
+  # Tomcat clustering with TLS 1.3 and TLS-PSK lets an unauthenticated node join
+  # the cluster. This server runs a single embedded Tomcat and never configures
+  # clustering, so the code path is unreachable.
+  # Fixed in Tomcat 11.0.30, which is not on Maven Central yet (latest is
+  # 11.0.29). Remove this entry once the tomcat.version override in pom.xml
+  # moves to 11.0.30 or later.
+  - vulnerability: CVE-2026-133325
+    package:
+      name: tomcat-embed-core

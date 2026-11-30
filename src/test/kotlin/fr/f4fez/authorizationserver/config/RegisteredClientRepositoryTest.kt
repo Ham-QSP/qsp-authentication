@@ -23,6 +23,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
@@ -37,6 +38,21 @@ class RegisteredClientRepositoryTest {
 
         assertNotNull(client)
         assertEquals(setOf("http://localhost:3000/logout-done"), client.postLogoutRedirectUris)
+    }
+
+    @Autowired
+    lateinit var authorizationProperties: AuthorizationProperties
+
+    @Test
+    fun `the client id is derived from the client name and stable across repositories`() {
+        val first = DefaultSecurityConfig().registeredClientRepository(authorizationProperties)
+        val second = DefaultSecurityConfig().registeredClientRepository(authorizationProperties)
+
+        val firstId = first.findByClientId("portal")!!.id
+        val secondId = second.findByClientId("portal")!!.id
+
+        assertEquals(firstId, secondId)
+        assertEquals(UUID.nameUUIDFromBytes("portal".toByteArray()).toString(), firstId)
     }
 
     companion object {

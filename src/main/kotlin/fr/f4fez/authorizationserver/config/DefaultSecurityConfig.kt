@@ -295,7 +295,7 @@ class DefaultSecurityConfig {
 
                 val clientBuilder =
                     RegisteredClient
-                        .withId(UUID.randomUUID().toString())
+                        .withId(UUID.nameUUIDFromBytes(clientName.toByteArray()).toString())
                         .clientId(clientName)
                         .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                         .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)

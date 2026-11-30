@@ -16,10 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.authorizationserver.authorization
 
 import fr.f4fez.authorizationserver.user.Usernames
-import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames
-import org.springframework.security.oauth2.core.oidc.OidcIdToken
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization
-import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType
 import java.time.Clock
 import java.time.Duration
@@ -106,62 +103,20 @@ class InMemoryAuthorizationService(
 
     private fun userKey(authorization: OAuth2Authorization) = Usernames.normalize(authorization.principalName)
 
-    private fun tokens(authorization: OAuth2Authorization): List<OAuth2Authorization.Token<*>> =
-        listOfNotNull(
-            authorization.getToken(OAuth2AuthorizationCode::class.java),
-            authorization.accessToken,
-            authorization.refreshToken,
-            authorization.getToken(OidcIdToken::class.java),
-        )
-
     private fun tokenValues(authorization: OAuth2Authorization): List<String> =
-        tokens(authorization).map { it.token.tokenValue } +
-            listOfNotNull(authorization.getAttribute<String>(OAuth2ParameterNames.STATE))
+        AuthorizationTokens.lookupValues(authorization)
 
     private fun matches(
         authorization: OAuth2Authorization,
         value: String,
         type: OAuth2TokenType,
-    ): Boolean =
-        when (type.value) {
-            OAuth2ParameterNames.STATE -> {
-                authorization.getAttribute<String>(OAuth2ParameterNames.STATE) == value
-            }
-
-            OAuth2ParameterNames.CODE -> {
-                authorization.getToken(OAuth2AuthorizationCode::class.java)?.token?.tokenValue == value
-            }
-
-            OAuth2ParameterNames.ACCESS_TOKEN -> {
-                authorization.accessToken?.token?.tokenValue == value
-            }
-
-            OAuth2ParameterNames.REFRESH_TOKEN -> {
-                authorization.refreshToken?.token?.tokenValue == value
-            }
-
-            ID_TOKEN -> {
-                authorization.getToken(OidcIdToken::class.java)?.token?.tokenValue == value
-            }
-
-            else -> {
-                false
-            }
-        }
+    ): Boolean = AuthorizationTokens.matches(authorization, value, type)
 
     private fun isExpired(
         authorization: OAuth2Authorization,
         now: Instant,
     ): Boolean {
-        val expirations = tokens(authorization).map { it.token.expiresAt }
-        if (expirations.isEmpty()) {
-            val saved = savedAt[authorization.id] ?: return false
-            return !saved.plus(PendingAuthorization.TTL).isAfter(now)
-        }
-        return expirations.all { it != null && !it.isAfter(now) }
-    }
-
-    private companion object {
-        const val ID_TOKEN = "id_token"
+        val saved = savedAt[authorization.id] ?: return false
+        return AuthorizationTokens.isExpired(authorization, saved, now)
     }
 }

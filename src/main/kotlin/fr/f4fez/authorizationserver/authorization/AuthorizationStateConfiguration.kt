@@ -42,6 +42,12 @@ class AuthorizationStateConfiguration {
     class Valkey {
         @Bean
         fun valkeyConnectionCheck(template: StringRedisTemplate) = ValkeyConnectionCheck(template)
+
+        @Bean
+        fun authorizationService(
+            template: StringRedisTemplate,
+            clock: Clock,
+        ): RevocableAuthorizationService = ValkeyAuthorizationService(template, AuthorizationJson.mapper(), clock)
     }
 
     companion object {

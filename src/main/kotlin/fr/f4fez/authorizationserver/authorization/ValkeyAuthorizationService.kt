@@ -284,6 +284,10 @@ local function set(key, content)
 end
 set(KEYS[1], value)
 for i = 5, #ARGV do set(prefix .. 'token:' .. ARGV[i], id) end
+-- Ids whose value expired on its own are dropped here: nothing else would remove them
+for _, member in ipairs(redis.call('SMEMBERS', KEYS[2])) do
+  if redis.call('EXISTS', prefix .. 'id:' .. member) == 0 then redis.call('SREM', KEYS[2], member) end
+end
 local existed = redis.call('EXISTS', KEYS[2]) == 1
 redis.call('SADD', KEYS[2], id)
 if ttl == 0 then

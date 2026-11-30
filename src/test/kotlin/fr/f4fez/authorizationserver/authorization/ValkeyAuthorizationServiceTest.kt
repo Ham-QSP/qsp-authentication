@@ -87,6 +87,16 @@ class ValkeyAuthorizationServiceTest : AuthorizationServiceContract() {
     }
 
     @Test
+    fun `saving drops from the user index the ids whose value has expired`() {
+        val service = service(clock)
+        service.save(authorization("F4VFA", "a1"))
+        // The value expires in Valkey on its own, without going through the service
+        template.delete("${PREFIX}id:a1")
+        service.save(authorization("f4vfa", "a2"))
+        assertEquals(setOf("a2"), template.opsForSet().members("${PREFIX}user:F4VFA"))
+    }
+
+    @Test
     fun `the user index holds the id after save and is emptied by remove`() {
         val service = service(clock)
         val authorization = authorization("f4vfa", "a1")

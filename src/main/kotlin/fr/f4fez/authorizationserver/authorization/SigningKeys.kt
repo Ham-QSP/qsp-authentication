@@ -1,0 +1,90 @@
+/*
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License,
+or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>
+ */
+
+package fr.f4fez.authorizationserver.authorization
+
+import com.nimbusds.jose.jwk.JWKSet
+import com.nimbusds.jose.jwk.RSAKey
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet
+import com.nimbusds.jose.jwk.source.JWKSource
+import com.nimbusds.jose.proc.SecurityContext
+import org.slf4j.LoggerFactory
+import org.springframework.core.io.ResourceLoader
+import java.security.KeyFactory
+import java.security.interfaces.RSAPrivateCrtKey
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.RSAPublicKeySpec
+import java.util.Base64
+
+/**
+ * The RSA keys of the server. The first one signs the tokens; all of them are published and accepted for
+ * verification, so a key can be rotated by adding the new one in first position and keeping the old one.
+ */
+class SigningKeys(
+    val signing: RSAKey,
+    val published: List<RSAKey>,
+) {
+    /** All keys: for the JWKS endpoint and the decoders. */
+    fun publishedSource(): JWKSource<SecurityContext> = ImmutableJWKSet(JWKSet(published))
+
+    /** Only the active key: the encoder fails when several keys match. */
+    fun signingSource(): JWKSource<SecurityContext> = ImmutableJWKSet(JWKSet(signing))
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(SigningKeys::class.java)
+
+        fun load(
+            locations: List<String>,
+            resources: ResourceLoader,
+        ): SigningKeys {
+            if (locations.isEmpty()) {
+                logger.warn(
+                    "No signing key configured (qsp.authorization.signing-keys): using a key generated at startup, " +
+                        "tokens will not survive a restart",
+                )
+                val key = RSAKeyGenerator(2048).keyIDFromThumbprint(true).generate()
+                return SigningKeys(key, listOf(key))
+            }
+            val keys = locations.map { read(it, resources) }
+            return SigningKeys(keys.first(), keys)
+        }
+
+        private fun read(
+            location: String,
+            resources: ResourceLoader,
+        ): RSAKey =
+            try {
+                val pem = resources.getResource(location).inputStream.use { String(it.readAllBytes()) }
+                val body =
+                    pem
+                        .replace("-----BEGIN PRIVATE KEY-----", "")
+                        .replace("-----END PRIVATE KEY-----", "")
+                        .replace(Regex("\\s"), "")
+                val factory = KeyFactory.getInstance("RSA")
+                val private = factory.generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)))
+                val crt = private as RSAPrivateCrtKey
+                val public = factory.generatePublic(RSAPublicKeySpec(crt.modulus, crt.publicExponent))
+                RSAKey
+                    .Builder(public as java.security.interfaces.RSAPublicKey)
+                    .privateKey(private)
+                    .keyIDFromThumbprint()
+                    .build()
+            } catch (e: Exception) {
+                // The cause is left out on purpose: it could echo parts of the key
+                throw IllegalStateException("Cannot load the signing key at '$location': ${e.javaClass.simpleName}")
+            }
+    }
+}

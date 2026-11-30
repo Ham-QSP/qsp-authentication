@@ -40,6 +40,84 @@ Settings, with their defaults:
 | `qsp.password-reset.resend-interval` | `60s` | Minimum delay between two sends for one request |
 | `qsp.password-reset.retention` | `24h` | Age after which requests and send history are purged |
 
+# Persistent OAuth2 state
+
+By default the authorizations (and their refresh tokens), the consents and the HTTP sessions are kept in memory and
+the signing key is generated at startup: everything is lost at each restart and cannot be shared between instances.
+With the Valkey store they survive a restart and are shared by several instances, provided the signing keys are
+configured.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `qsp.authorization.store` | `memory` | `memory` or `valkey` |
+| `qsp.authorization.signing-keys` | none | List of Spring resource locations of the signing keys (PEM) |
+| `spring.data.redis.host`, `.port`, `.password` | Spring Boot defaults | Connection to Valkey, used with the `valkey` store |
+
+The signing keys are Spring resource locations: a file on the disk needs the `file:` prefix
+(`file:/etc/qsp/key.pem`), otherwise it is looked up on the classpath. Only an unencrypted PKCS#8 RSA PEM is read.
+Without any key, one is generated at startup and a warning is logged: the tokens then do not survive a restart.
+As environment variables, a list is written with an index (`QSP_AUTHORIZATION_SIGNINGKEYS_0`,
+`QSP_AUTHORIZATION_SIGNINGKEYS_1`, ...) or on one line separated by commas (`QSP_AUTHORIZATION_SIGNINGKEYS`).
+
+## Creating a key
+
+```shell
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out key.pem
+```
+
+The output is PKCS#8 (`-----BEGIN PRIVATE KEY-----`). Keep the file secret.
+
+## Rotating the key
+
+The first key of the list signs the new tokens; all the keys of the list are published and verify the tokens.
+
+1. Create a new key.
+2. Put it FIRST in `qsp.authorization.signing-keys`, before the current one, and restart.
+3. Keep the old key in the list until the tokens it signed have expired (the longest lifetime of a refresh token),
+   then remove it.
+
+## What is stored in Valkey
+
+| Content | Key prefix |
+|---|---|
+| Authorizations (codes and tokens) | `qsp:authz:` |
+| Consents | `qsp:consent:` |
+| HTTP sessions | `qsp:session` |
+
+## Revocation
+
+When a user is disabled, deleted or changes their password (by themselves, by an administrator or through the
+forgotten password flow), their authorizations are removed, so their refresh tokens are refused. With the Valkey store
+their login sessions are ended too. The consents are removed only when the user is deleted. If the revocation fails, an
+error is logged at ERROR level and the change still goes through; the check made at each refresh by
+`CurrentUserTokenCustomizer` still refuses the tokens of a disabled or deleted user.
+
+## Operational notes
+
+- The indexed session store runs `CONFIG SET notify-keyspace-events` at startup: Valkey must allow the `CONFIG`
+  command. On a locked-down server, configure the events on the server and declare a `ConfigureRedisAction.NO_OP` bean.
+- With the Valkey store the session timeout is fixed at 30 minutes.
+- The sessions are serialized with the JDK serialization. After a Spring Security upgrade that changes the serialization,
+  flush `qsp:session:*`.
+- A refresh in flight at the moment of a revocation can bring its authorization back once. The next refresh is refused
+  by `CurrentUserTokenCustomizer` and an access token lives only a few minutes.
+
+## Local development
+
+```shell
+docker run -d --name qsp-valkey-local -p 127.0.0.1:6379:6379 --restart unless-stopped valkey/valkey:9-alpine valkey-server --requirepass localvalkey --appendonly yes
+```
+
+and in `local.env`:
+
+```
+QSP_AUTHORIZATION_STORE=valkey
+QSP_AUTHORIZATION_SIGNINGKEYS_0=file:/path/to/key.pem
+SPRING_DATA_REDIS_HOST=localhost
+SPRING_DATA_REDIS_PORT=6379
+SPRING_DATA_REDIS_PASSWORD=localvalkey
+```
+
 # CI/CD pipeline
 
 The GitHub Actions workflow is defined in `.github/workflows/ci.yaml`.

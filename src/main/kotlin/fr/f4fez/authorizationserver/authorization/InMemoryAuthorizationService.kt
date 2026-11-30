@@ -17,11 +17,18 @@ package fr.f4fez.authorizationserver.authorization
 
 import fr.f4fez.authorizationserver.user.Usernames
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames
+import org.springframework.security.oauth2.core.oidc.OidcIdToken
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+
+/** Lifetime of an authorization that holds no expiring token yet, such as one waiting for consent. */
+object PendingAuthorization {
+    val TTL: Duration = Duration.ofMinutes(10)
+}
 
 /**
  * Holds authorizations in memory. Unlike the stock implementation it purges expired authorizations
@@ -31,6 +38,7 @@ class InMemoryAuthorizationService(
     private val clock: Clock,
 ) : RevocableAuthorizationService {
     private val byId = HashMap<String, OAuth2Authorization>()
+    private val savedAt = HashMap<String, Instant>()
     private val byToken = HashMap<String, String>()
     private val byUser = HashMap<String, MutableSet<String>>()
 
@@ -39,6 +47,7 @@ class InMemoryAuthorizationService(
         purgeExpired()
         byId[authorization.id]?.let { unindex(it) }
         byId[authorization.id] = authorization
+        savedAt[authorization.id] = clock.instant()
         tokenValues(authorization).forEach { byToken[it] = authorization.id }
         byUser.getOrPut(userKey(authorization)) { HashSet() }.add(authorization.id)
     }
@@ -83,6 +92,7 @@ class InMemoryAuthorizationService(
     private fun drop(authorization: OAuth2Authorization) {
         unindex(authorization)
         byId.remove(authorization.id)
+        savedAt.remove(authorization.id)
     }
 
     private fun unindex(authorization: OAuth2Authorization) {
@@ -101,7 +111,7 @@ class InMemoryAuthorizationService(
             authorization.getToken(OAuth2AuthorizationCode::class.java),
             authorization.accessToken,
             authorization.refreshToken,
-            authorization.getToken(org.springframework.security.oauth2.core.oidc.OidcIdToken::class.java),
+            authorization.getToken(OidcIdToken::class.java),
         )
 
     private fun tokenValues(authorization: OAuth2Authorization): List<String> =
@@ -131,10 +141,7 @@ class InMemoryAuthorizationService(
             }
 
             ID_TOKEN -> {
-                authorization
-                    .getToken(org.springframework.security.oauth2.core.oidc.OidcIdToken::class.java)
-                    ?.token
-                    ?.tokenValue == value
+                authorization.getToken(OidcIdToken::class.java)?.token?.tokenValue == value
             }
 
             else -> {
@@ -147,7 +154,11 @@ class InMemoryAuthorizationService(
         now: Instant,
     ): Boolean {
         val expirations = tokens(authorization).map { it.token.expiresAt }
-        return expirations.isNotEmpty() && expirations.all { it != null && !it.isAfter(now) }
+        if (expirations.isEmpty()) {
+            val saved = savedAt[authorization.id] ?: return false
+            return !saved.plus(PendingAuthorization.TTL).isAfter(now)
+        }
+        return expirations.all { it != null && !it.isAfter(now) }
     }
 
     private companion object {

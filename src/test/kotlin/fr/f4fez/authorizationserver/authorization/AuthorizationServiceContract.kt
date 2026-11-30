@@ -108,7 +108,7 @@ abstract class AuthorizationServiceContract {
                 "code-x" to OAuth2ParameterNames.CODE,
                 "access-x" to OAuth2ParameterNames.ACCESS_TOKEN,
                 "refresh-x" to OAuth2ParameterNames.REFRESH_TOKEN,
-                "id-x" to "id_token",
+                "id-x" to ID_TOKEN,
                 "state-x" to OAuth2ParameterNames.STATE,
             )
         lookups.forEach { (value, type) ->
@@ -181,5 +181,29 @@ abstract class AuthorizationServiceContract {
         service.save(authorization("F4VFA", "a1"))
         service.revokeAllFor("nobody")
         assertNotNull(service.findById("a1"))
+    }
+
+    @Test
+    fun `a state-only authorization is findable before the pending ttl and gone after it`() {
+        val service = service(clock)
+        val pending =
+            OAuth2Authorization
+                .withRegisteredClient(client)
+                .id("p1")
+                .principalName("F4VFA")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .attribute(OAuth2ParameterNames.STATE, "pending-state")
+                .build()
+        service.save(pending)
+        clock.advance(PendingAuthorization.TTL.minusSeconds(1))
+        assertNotNull(service.findById("p1"))
+        assertNotNull(service.findByToken("pending-state", null))
+        clock.advance(Duration.ofSeconds(2))
+        assertNull(service.findByToken("pending-state", null))
+        assertNull(service.findById("p1"))
+    }
+
+    private companion object {
+        const val ID_TOKEN = "id_token"
     }
 }

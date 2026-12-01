@@ -25,9 +25,10 @@ object PemKeys {
     fun writePem(
         dir: Path,
         name: String,
+        bits: Int = 2048,
     ): Path {
         val generator = KeyPairGenerator.getInstance("RSA")
-        generator.initialize(2048)
+        generator.initialize(bits)
         val encoded =
             Base64
                 .getMimeEncoder(

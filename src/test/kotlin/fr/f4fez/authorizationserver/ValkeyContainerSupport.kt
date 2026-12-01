@@ -15,8 +15,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 
 package fr.f4fez.authorizationserver
 
+import fr.f4fez.authorizationserver.authorization.PemKeys
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.testcontainers.containers.GenericContainer
+import java.nio.file.Files
 
 /**
  * A Valkey container shared by the whole test JVM, started on first use and stopped by Testcontainers at exit.
@@ -38,6 +40,11 @@ object ValkeyContainerSupport {
 
     val port: Int get() = container.getMappedPort(PORT)
 
+    /** One signing key per JVM, so that the Valkey store (which requires a key) starts; a test may override it. */
+    val signingKey: String by lazy {
+        PemKeys.writePem(Files.createTempDirectory("valkey-signing-key"), "key.pem").toUri().toString()
+    }
+
     /** The properties selecting the Valkey store on this container. */
     fun properties(): Map<String, String> =
         mapOf(
@@ -45,6 +52,7 @@ object ValkeyContainerSupport {
             "spring.data.redis.host" to host,
             "spring.data.redis.port" to port.toString(),
             "spring.data.redis.password" to PASSWORD,
+            "qsp.authorization.signing-keys" to signingKey,
         )
 
     fun register(registry: DynamicPropertyRegistry) {

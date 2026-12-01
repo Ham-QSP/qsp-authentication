@@ -38,6 +38,7 @@ import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -110,6 +111,19 @@ class StoreSelectionTest {
             }
 
         assertTrue(failure.causes().any { it.message.orEmpty().contains("WRONGPASS") }, failure.toString())
+    }
+
+    @Test
+    fun `the valkey store fails the startup without a signing key`() {
+        val failure =
+            assertFailsWith<Exception> {
+                start(ValkeyContainerSupport.properties() + ("qsp.authorization.signing-keys" to "")).close()
+            }
+
+        val message = failure.causes().map { it.message.orEmpty() }.firstOrNull { it.contains("signing-keys") }
+        assertNotNull(message, failure.toString())
+        assertTrue(message.contains("qsp.authorization.store=valkey"), message)
+        assertTrue(message.contains("qsp.authorization.signing-keys"), message)
     }
 
     private fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) { it.cause }

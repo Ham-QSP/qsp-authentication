@@ -20,12 +20,15 @@ import com.nimbusds.jwt.SignedJWT
 import fr.f4fez.authorizationserver.AuthenticationApplication
 import fr.f4fez.authorizationserver.ValkeyContainerSupport
 import fr.f4fez.authorizationserver.user.CreateUserRequest
+import fr.f4fez.authorizationserver.user.UserRepository
 import fr.f4fez.authorizationserver.user.UserService
+import fr.f4fez.authorizationserver.user.Usernames
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.web.FilterChainProxy
@@ -45,6 +48,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Base64
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -53,13 +57,14 @@ import kotlin.test.assertTrue
 class AuthorizationRestartTest {
     private fun start(): ConfigurableApplicationContext {
         val properties =
-            mapOf(
-                "server.port" to "0",
-                "spring.datasource.url" to postgres.jdbcUrl,
-                "spring.datasource.username" to postgres.username,
-                "spring.datasource.password" to postgres.password,
-                "qsp.authorization.signing-keys" to keyLocations.joinToString(","),
-            ) + ValkeyContainerSupport.properties()
+            ValkeyContainerSupport.properties() +
+                mapOf(
+                    "server.port" to "0",
+                    "spring.datasource.url" to postgres.jdbcUrl,
+                    "spring.datasource.username" to postgres.username,
+                    "spring.datasource.password" to postgres.password,
+                    "qsp.authorization.signing-keys" to keyLocations.joinToString(","),
+                )
         val args = properties.map { (name, value) -> "--$name=$value" }
         return SpringApplicationBuilder(AuthenticationApplication::class.java).run(*args.toTypedArray())
     }
@@ -167,6 +172,26 @@ class AuthorizationRestartTest {
         ).andReturn()
         .response
 
+    /** Credentials are erased before an authorization is stored: no stored value holds the password hash. */
+    private fun assertNoPasswordHashStored(
+        context: ConfigurableApplicationContext,
+        username: String,
+    ) {
+        val hash =
+            context
+                .getBean(
+                    UserRepository::class.java,
+                ).findByNormalizedUsername(Usernames.normalize(username))!!
+                .password
+        val template = context.getBean(StringRedisTemplate::class.java)
+        val keys = template.keys("qsp:authz:id:*")
+        assertTrue(keys.isNotEmpty())
+        keys.mapNotNull { template.opsForValue().get(it) }.forEach { stored ->
+            assertFalse(stored.contains("{bcrypt}"), stored)
+            assertFalse(stored.contains(hash.removePrefix("{bcrypt}").take(20)), stored)
+        }
+    }
+
     private fun kid(accessToken: String): String = SignedJWT.parse(accessToken).header.keyID
 
     @Test
@@ -188,6 +213,7 @@ class AuthorizationRestartTest {
                         "code_verifier" to CODE_VERIFIER,
                     )
                 assertEquals(200, response.status, response.contentAsString)
+                assertNoPasswordHashStored(context, "restart_user")
                 val body = response.contentAsString
                 JsonPath.read<String>(body, "$.refresh_token") to kid(JsonPath.read(body, "$.access_token"))
             }

@@ -46,28 +46,48 @@ class SigningKeys(
     companion object {
         private val logger = LoggerFactory.getLogger(SigningKeys::class.java)
 
+        const val MIN_BITS = 2048
+        private const val FORMAT_HINT = "expects an unencrypted PKCS#8 RSA PEM (-----BEGIN PRIVATE KEY-----)"
+
+        /**
+         * Reads the keys at [locations]. Without any location a key is generated at startup, unless [requireKeys]:
+         * then the startup fails, since each instance would sign with its own key.
+         */
         fun load(
             locations: List<String>,
             resources: ResourceLoader,
+            requireKeys: Boolean = false,
         ): SigningKeys {
             if (locations.isEmpty()) {
+                check(!requireKeys) {
+                    "qsp.authorization.signing-keys is empty: with qsp.authorization.store=valkey at least one " +
+                        "signing key is required, otherwise each instance and restart signs with its own key"
+                }
                 logger.warn(
                     "No signing key configured (qsp.authorization.signing-keys): using a key generated at startup, " +
                         "tokens will not survive a restart",
                 )
-                val key = RSAKeyGenerator(2048).keyIDFromThumbprint(true).generate()
+                val key = RSAKeyGenerator(MIN_BITS).keyIDFromThumbprint(true).generate()
+                logger.info("Signing with key {}, publishing 1 key(s)", key.keyID)
                 return SigningKeys(key, listOf(key))
             }
             val keys = locations.map { read(it, resources) }
+            logger.info("Signing with key {}, publishing {} key(s)", keys.first().keyID, keys.size)
             return SigningKeys(keys.first(), keys)
         }
 
         private fun read(
             location: String,
             resources: ResourceLoader,
-        ): RSAKey =
+        ): RSAKey {
+            val pem =
+                try {
+                    resources.getResource(location).inputStream.use { String(it.readAllBytes()) }
+                } catch (e: Exception) {
+                    // The cause is left out on purpose: it could echo parts of the key
+                    throw IllegalStateException("Cannot load the signing key at '$location': ${e.javaClass.simpleName}")
+                }
             try {
-                val pem = resources.getResource(location).inputStream.use { String(it.readAllBytes()) }
                 val body =
                     pem
                         .replace("-----BEGIN PRIVATE KEY-----", "")
@@ -76,15 +96,26 @@ class SigningKeys(
                 val factory = KeyFactory.getInstance("RSA")
                 val private = factory.generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)))
                 val crt = private as RSAPrivateCrtKey
+                val bits = crt.modulus.bitLength()
+                if (bits < MIN_BITS) {
+                    throw IllegalStateException(
+                        "The signing key at '$location' has $bits bits, at least $MIN_BITS are required",
+                    )
+                }
                 val public = factory.generatePublic(RSAPublicKeySpec(crt.modulus, crt.publicExponent))
-                RSAKey
+                return RSAKey
                     .Builder(public as java.security.interfaces.RSAPublicKey)
                     .privateKey(private)
                     .keyIDFromThumbprint()
                     .build()
+            } catch (e: IllegalStateException) {
+                throw e
             } catch (e: Exception) {
                 // The cause is left out on purpose: it could echo parts of the key
-                throw IllegalStateException("Cannot load the signing key at '$location': ${e.javaClass.simpleName}")
+                throw IllegalStateException(
+                    "Cannot load the signing key at '$location': ${e.javaClass.simpleName}; $FORMAT_HINT",
+                )
             }
+        }
     }
 }

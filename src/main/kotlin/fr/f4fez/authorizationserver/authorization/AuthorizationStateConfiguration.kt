@@ -15,10 +15,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 
 package fr.f4fez.authorizationserver.authorization
 
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.InitializingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.session.FindByIndexNameSessionRepository
 import org.springframework.session.IndexResolver
@@ -45,6 +47,18 @@ class AuthorizationStateConfiguration {
 
         @Bean
         fun userSessionRevoker(): UserSessionRevoker = UserSessionRevoker.NONE
+
+        @Bean
+        fun ignoredRedisSettingsWarning(environment: Environment) =
+            InitializingBean {
+                val ignored = REDIS_PROPERTIES.filter { environment.containsProperty(it) }
+                if (ignored.isNotEmpty()) {
+                    LoggerFactory.getLogger(AuthorizationStateConfiguration::class.java).warn(
+                        "Redis settings are ignored because $STORE_PROPERTY is not valkey: {}",
+                        ignored.joinToString(),
+                    )
+                }
+            }
     }
 
     /**
@@ -80,6 +94,9 @@ class AuthorizationStateConfiguration {
 
     companion object {
         const val STORE_PROPERTY = "qsp.authorization.store"
+
+        private val REDIS_PROPERTIES =
+            listOf("spring.data.redis.host", "spring.data.redis.port", "spring.data.redis.password")
 
         /** The prefix of the session keys in Valkey. */
         const val SESSION_NAMESPACE = "qsp:session"

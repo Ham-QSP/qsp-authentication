@@ -76,6 +76,49 @@ class SigningKeysTest {
     }
 
     @Test
+    fun `a PKCS1 key is rejected with the format hint and without the content`() {
+        val file = dir.resolve("pkcs1.pem")
+        Files.writeString(file, "-----BEGIN RSA PRIVATE KEY-----\nTUlJc2VjcmV0\n-----END RSA PRIVATE KEY-----\n")
+
+        val error = assertFailsWith<IllegalStateException> { load(file) }
+
+        assertTrue(error.message!!.contains("unencrypted PKCS#8 RSA PEM (-----BEGIN PRIVATE KEY-----)"), error.message)
+        assertFalse(error.message!!.contains("TUlJc2VjcmV0"))
+    }
+
+    @Test
+    fun `an encrypted key is rejected with the format hint`() {
+        val file = dir.resolve("encrypted.pem")
+        Files.writeString(
+            file,
+            "-----BEGIN ENCRYPTED PRIVATE KEY-----\nc2VjcmV0\n-----END ENCRYPTED PRIVATE KEY-----\n",
+        )
+
+        val error = assertFailsWith<IllegalStateException> { load(file) }
+
+        assertTrue(error.message!!.contains("unencrypted PKCS#8 RSA PEM"), error.message)
+    }
+
+    @Test
+    fun `a key shorter than 2048 bits is rejected`() {
+        val file = PemKeys.writePem(dir, "short.pem", bits = 1024)
+
+        val error = assertFailsWith<IllegalStateException> { load(file) }
+
+        assertTrue(error.message!!.contains(file.toUri().toString()), error.message)
+        assertTrue(error.message!!.contains("1024 bits"), error.message)
+        assertTrue(error.message!!.contains("2048"), error.message)
+    }
+
+    @Test
+    fun `no location fails when keys are required`() {
+        val error = assertFailsWith<IllegalStateException> { SigningKeys.load(emptyList(), resources, true) }
+
+        assertTrue(error.message!!.contains("qsp.authorization.signing-keys"), error.message)
+        assertTrue(error.message!!.contains("qsp.authorization.store=valkey"), error.message)
+    }
+
+    @Test
     fun `a missing file is rejected naming the location`() {
         val file = dir.resolve("missing.pem")
 

@@ -233,7 +233,12 @@ class DefaultSecurityConfig {
     fun signingKeys(
         authorizationProperties: AuthorizationProperties,
         resources: ResourceLoader,
-    ): SigningKeys = SigningKeys.load(authorizationProperties.signingKeys, resources)
+    ): SigningKeys =
+        SigningKeys.load(
+            authorizationProperties.signingKeys,
+            resources,
+            requireKeys = authorizationProperties.store == StoreType.VALKEY,
+        )
 
     /** Every key, for the JWKS endpoint and the decoders; replaces the key Boot would generate. */
     @Bean

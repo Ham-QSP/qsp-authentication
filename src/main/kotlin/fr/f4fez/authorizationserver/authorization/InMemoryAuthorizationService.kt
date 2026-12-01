@@ -19,13 +19,7 @@ import fr.f4fez.authorizationserver.user.Usernames
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
-
-/** Lifetime of an authorization that holds no expiring token yet, such as one waiting for consent. */
-object PendingAuthorization {
-    val TTL: Duration = Duration.ofMinutes(10)
-}
 
 /**
  * Holds authorizations in memory. Unlike the stock implementation it purges expired authorizations

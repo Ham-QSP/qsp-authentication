@@ -33,6 +33,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
+import org.springframework.dao.QueryTimeoutException
 import org.springframework.http.HttpStatus
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent
@@ -256,12 +257,12 @@ class UserAccessRevocationTest {
     fun `a failing authorization service neither fails the change nor skips the other steps`(output: CapturedOutput) {
         val user = newUser()
         givenAccessOf(user)
-        doThrow(IllegalStateException("valkey is down")).`when`(authorizations).revokeAllFor(anyString())
+        doThrow(QueryTimeoutException("valkey is down")).`when`(authorizations).revokeAllFor(anyString())
 
         userService.changePassword(user.username, ChangePasswordRequest("secret", "another"))
 
         assertEquals(listOf(user.username), sessions.ended.toList())
-        assertTrue(output.all.lines().any { "ERROR" in it && user.username in it && "IllegalStateException" in it })
+        assertTrue(output.all.lines().any { "ERROR" in it && user.username in it && "QueryTimeoutException" in it })
         assertFalse(output.all.contains("valkey is down"), "the exception message may carry sensitive data")
 
         userService.delete(user.id!!)
@@ -275,11 +276,11 @@ class UserAccessRevocationTest {
             UserAccessRevoker(
                 authorizations =
                     object : RevocableAuthorizationService by authorizations {
-                        override fun revokeAllFor(principalName: String): Unit = error("a")
+                        override fun revokeAllFor(principalName: String): Unit = throw QueryTimeoutException("a")
                     },
                 consents =
                     object : RevocableConsentService by consents {
-                        override fun removeAllFor(principalName: String): Unit = error("c")
+                        override fun removeAllFor(principalName: String): Unit = throw QueryTimeoutException("c")
                     },
                 sessions = UserSessionRevoker { calls += "sessions" },
             )
@@ -290,7 +291,7 @@ class UserAccessRevocationTest {
             UserAccessRevoker(
                 authorizations =
                     object : RevocableAuthorizationService by authorizations {
-                        override fun revokeAllFor(principalName: String): Unit = error("a")
+                        override fun revokeAllFor(principalName: String): Unit = throw QueryTimeoutException("a")
                     },
                 consents =
                     object : RevocableConsentService by consents {
@@ -298,10 +299,22 @@ class UserAccessRevocationTest {
                             calls += "consents"
                         }
                     },
-                sessions = UserSessionRevoker { error("s") },
+                sessions = UserSessionRevoker { throw QueryTimeoutException("s") },
             )
         onlyConsentsWork.revokeAndForgetConsents("ANYONE")
         assertEquals(listOf("sessions", "consents"), calls)
+    }
+
+    @Test
+    fun `a failure that is not a store failure is not swallowed`() {
+        val buggy =
+            UserAccessRevoker(
+                authorizations = authorizations,
+                consents = consents,
+                sessions = UserSessionRevoker { error("a bug") },
+            )
+
+        assertFailsWith<IllegalStateException> { buggy.revoke("ANYONE") }
     }
 
     companion object {

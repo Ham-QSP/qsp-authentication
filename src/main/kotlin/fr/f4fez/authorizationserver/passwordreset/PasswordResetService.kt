@@ -19,8 +19,10 @@ import fr.f4fez.authorizationserver.user.PasswordPolicy
 import fr.f4fez.authorizationserver.user.UserRepository
 import fr.f4fez.authorizationserver.user.UserService
 import fr.f4fez.authorizationserver.user.Usernames
+import jakarta.mail.MessagingException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.mail.MailException
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -160,7 +162,12 @@ class PasswordResetService(
             Runnable {
                 try {
                     send()
-                } catch (e: Exception) {
+                } catch (e: MailException) {
+                    logger.warn("{} could not be mailed: {}", description, e.message)
+                } catch (e: MessagingException) {
+                    logger.warn("{} could not be mailed: {}", description, e.message)
+                } catch (e: IllegalStateException) {
+                    // No mail server configured
                     logger.warn("{} could not be mailed: {}", description, e.message)
                 }
             }

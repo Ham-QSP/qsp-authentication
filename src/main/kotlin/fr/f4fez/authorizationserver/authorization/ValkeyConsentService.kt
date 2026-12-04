@@ -22,6 +22,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript
 import org.springframework.data.redis.core.script.RedisScript
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.json.JsonMapper
 
 /**
@@ -72,14 +73,27 @@ class ValkeyConsentService(
             val builder = OAuth2AuthorizationConsent.withId(registeredClientId, principalName)
             mapper.readValue(json, List::class.java).forEach { builder.authority(SimpleGrantedAuthority(it as String)) }
             builder.build()
-        } catch (e: Exception) {
-            logger.warn("Unreadable consent of client {} in Valkey, ignored: {}", registeredClientId, e.javaClass.name)
-            null
+        } catch (e: JacksonException) {
+            unreadable(registeredClientId, e)
+        } catch (e: ClassCastException) {
+            // An authority that is not a string
+            unreadable(registeredClientId, e)
+        } catch (e: IllegalArgumentException) {
+            // An empty authority
+            unreadable(registeredClientId, e)
         }
     }
 
     override fun removeAllFor(principalName: String) {
         template.execute(REMOVE_ALL, listOf(usersKey(principalName)), keyPrefix, Usernames.normalize(principalName))
+    }
+
+    private fun unreadable(
+        registeredClientId: String,
+        e: Exception,
+    ): OAuth2AuthorizationConsent? {
+        logger.warn("Unreadable consent of client {} in Valkey, ignored: {}", registeredClientId, e.javaClass.name)
+        return null
     }
 
     private fun entryKey(

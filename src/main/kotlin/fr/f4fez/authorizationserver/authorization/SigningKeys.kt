@@ -15,6 +15,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 
 package fr.f4fez.authorizationserver.authorization
 
+import com.nimbusds.jose.JOSEException
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
@@ -23,6 +24,8 @@ import com.nimbusds.jose.jwk.source.JWKSource
 import com.nimbusds.jose.proc.SecurityContext
 import org.slf4j.LoggerFactory
 import org.springframework.core.io.ResourceLoader
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.interfaces.RSAPrivateCrtKey
 import java.security.spec.PKCS8EncodedKeySpec
@@ -83,39 +86,52 @@ class SigningKeys(
             val pem =
                 try {
                     resources.getResource(location).inputStream.use { String(it.readAllBytes()) }
-                } catch (e: Exception) {
+                } catch (e: IOException) {
                     // The cause is left out on purpose: it could echo parts of the key
                     throw IllegalStateException("Cannot load the signing key at '$location': ${e.javaClass.simpleName}")
                 }
-            try {
-                val body =
-                    pem
-                        .replace("-----BEGIN PRIVATE KEY-----", "")
-                        .replace("-----END PRIVATE KEY-----", "")
-                        .replace(Regex("\\s"), "")
-                val factory = KeyFactory.getInstance("RSA")
-                val private = factory.generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)))
-                val crt = private as RSAPrivateCrtKey
-                val bits = crt.modulus.bitLength()
-                if (bits < MIN_BITS) {
-                    throw IllegalStateException(
-                        "The signing key at '$location' has $bits bits, at least $MIN_BITS are required",
-                    )
+            val factory = KeyFactory.getInstance("RSA")
+            val private =
+                try {
+                    val body =
+                        pem
+                            .replace("-----BEGIN PRIVATE KEY-----", "")
+                            .replace("-----END PRIVATE KEY-----", "")
+                            .replace(Regex("\\s"), "")
+                    factory.generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)))
+                } catch (e: GeneralSecurityException) {
+                    throw unreadable(location, e)
+                } catch (e: IllegalArgumentException) {
+                    // Not Base64
+                    throw unreadable(location, e)
                 }
+            val crt = private as? RSAPrivateCrtKey ?: throw unreadable(location, ClassCastException())
+            val bits = crt.modulus.bitLength()
+            if (bits < MIN_BITS) {
+                throw IllegalStateException(
+                    "The signing key at '$location' has $bits bits, at least $MIN_BITS are required",
+                )
+            }
+            try {
                 val public = factory.generatePublic(RSAPublicKeySpec(crt.modulus, crt.publicExponent))
                 return RSAKey
                     .Builder(public as java.security.interfaces.RSAPublicKey)
                     .privateKey(private)
                     .keyIDFromThumbprint()
                     .build()
-            } catch (e: IllegalStateException) {
-                throw e
-            } catch (e: Exception) {
-                // The cause is left out on purpose: it could echo parts of the key
-                throw IllegalStateException(
-                    "Cannot load the signing key at '$location': ${e.javaClass.simpleName}; $FORMAT_HINT",
-                )
+            } catch (e: GeneralSecurityException) {
+                throw unreadable(location, e)
+            } catch (e: JOSEException) {
+                throw unreadable(location, e)
             }
         }
+
+        /** The cause is left out on purpose: it could echo parts of the key. */
+        private fun unreadable(
+            location: String,
+            cause: Exception,
+        ) = IllegalStateException(
+            "Cannot load the signing key at '$location': ${cause.javaClass.simpleName}; $FORMAT_HINT",
+        )
     }
 }

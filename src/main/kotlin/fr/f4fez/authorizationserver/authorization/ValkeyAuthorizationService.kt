@@ -28,12 +28,15 @@ import org.springframework.security.oauth2.core.oidc.OidcIdToken
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.json.JsonMapper
 import java.security.MessageDigest
 import java.time.Clock
+import java.time.DateTimeException
 import java.time.Duration
 import java.time.Instant
 import java.util.HexFormat
+import java.util.NoSuchElementException
 
 /**
  * Keeps the authorizations in Valkey, so that they survive a restart and are shared by the instances.
@@ -214,11 +217,32 @@ class ValkeyAuthorizationService(
                 }
             }
             builder.build() to Instant.parse(stored["savedAt"] as String)
-        } catch (e: Exception) {
-            // The message is left out: it could quote the stored value, which holds token values
-            logger.warn("Unreadable authorization {} in Valkey, ignored: {}", id, e.javaClass.name)
-            null
+        } catch (e: JacksonException) {
+            unreadable(id, e)
+        } catch (e: ClassCastException) {
+            // A field of another type than stored
+            unreadable(id, e)
+        } catch (e: NullPointerException) {
+            // A missing field
+            unreadable(id, e)
+        } catch (e: DateTimeException) {
+            unreadable(id, e)
+        } catch (e: NoSuchElementException) {
+            // An unknown access token type
+            unreadable(id, e)
+        } catch (e: IllegalArgumentException) {
+            // A value refused by the token classes
+            unreadable(id, e)
         }
+
+    private fun unreadable(
+        id: String,
+        e: Exception,
+    ): Pair<OAuth2Authorization, Instant>? {
+        // The message is left out: it could quote the stored value, which holds token values
+        logger.warn("Unreadable authorization {} in Valkey, ignored: {}", id, e.javaClass.name)
+        return null
+    }
 
     @Suppress("UNCHECKED_CAST")
     private fun <T : OAuth2Token> OAuth2Authorization.Builder.restore(

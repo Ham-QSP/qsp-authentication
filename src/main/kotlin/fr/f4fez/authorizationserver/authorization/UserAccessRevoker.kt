@@ -15,6 +15,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.authorizationserver.authorization
 
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Component
 
 /**
@@ -50,7 +51,7 @@ class UserAccessRevoker(
     ) {
         try {
             block()
-        } catch (e: Exception) {
+        } catch (e: DataAccessException) {
             logger.error("Could not {} of user '{}': {}", action, username, e.javaClass.name)
         }
     }

@@ -91,6 +91,16 @@ jobs:
           name: coverage
           path: target/site/jacoco
           if-no-files-found: ignore
+
+      # A pull request from a fork gets no secret: the upload is skipped there and
+      # a Codecov outage never fails the build.
+      - name: Upload coverage to Codecov
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: target/site/jacoco/jacoco.xml
+          fail_ci_if_error: false
   docker:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

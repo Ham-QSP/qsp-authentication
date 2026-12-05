@@ -1,0 +1,9 @@
+# Reported on every pull request, never blocking: the coverage is a measure, not a gate.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true

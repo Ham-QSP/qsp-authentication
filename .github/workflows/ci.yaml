@@ -70,16 +70,16 @@ jobs:
           distribution: 'temurin'
           cache: maven
       # Sonar needs the full history to attribute new code, and a token that
-      # a pull request from a fork does not get.
+      # a pull request from a fork or from Dependabot does not get.
       - name: Maven verify
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: >
           ./mvnw --batch-mode --update-snapshots verify
           "org.sonarsource.scanner.maven:sonar-maven-plugin:${SONAR_MAVEN_PLUGIN_VERSION}:sonar"
       - name: Maven verify (fork pull request, no Sonar)
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
         run: ./mvnw --batch-mode --update-snapshots verify
 
       - name: Upload build JAR

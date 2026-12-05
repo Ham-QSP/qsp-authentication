@@ -1,0 +1,3 @@
+# Placeholder PKCS#1 header with a few characters of base64 ("MIIsecret"), written by a test to check that a key in
+# the wrong format is rejected without echoing its content. Not a key.
+93057f264a537ae0285004cc3db0b903d5d78b4d:src/test/kotlin/fr/f4fez/authorizationserver/authorization/SigningKeysTest.kt:private-key:81

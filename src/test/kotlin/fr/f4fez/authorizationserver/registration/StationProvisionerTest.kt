@@ -132,6 +132,13 @@ class StationProvisionerTest {
     }
 
     @Test
+    fun `a conflict answer without a station id is reported but never thrown`() {
+        respond = { _, _ -> 409 to "{}" }
+
+        assertFalse(provisioner.provision("F4PVE"))
+    }
+
+    @Test
     fun `an unreachable signaling server is reported but never thrown`() {
         val unreachable =
             StationProvisioner(issuer, SignalingProperties().apply { baseUrl = "http://localhost:1" }, mapper)

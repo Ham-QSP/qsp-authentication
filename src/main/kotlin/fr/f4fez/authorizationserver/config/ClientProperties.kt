@@ -20,7 +20,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 @ConfigurationProperties(prefix = "qsp.authorization")
 class AuthorizationProperties {
     var clients: Map<String, ClientProperties> = emptyMap()
+
+    // Locations of PKCS#8 RSA private keys in PEM format; the first one signs the tokens
+    var signingKeys: List<String> = emptyList()
+
+    var store: StoreType = StoreType.MEMORY
 }
+
+enum class StoreType { MEMORY, VALKEY }
 
 class ClientProperties {
     var redirectUri: List<String> = emptyList()

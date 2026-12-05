@@ -13,6 +13,7 @@ import fr.f4fez.authorizationserver.authorization.CurrentUserTokenCustomizer
 import fr.f4fez.authorizationserver.authorization.CustomRefreshTokenGenerator
 import fr.f4fez.authorizationserver.authorization.PublicClientRefreshTokenAuthenticationConverter
 import fr.f4fez.authorizationserver.authorization.PublicClientRefreshTokenAuthenticationProvider
+import fr.f4fez.authorizationserver.authorization.SigningKeys
 import fr.f4fez.authorizationserver.password.ExpiredPasswordAuthenticationFailureHandler
 import fr.f4fez.authorizationserver.password.PasswordChangeAuthorizationManager
 import fr.f4fez.authorizationserver.user.UserService
@@ -20,6 +21,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.Order
+import org.springframework.core.io.ResourceLoader
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.security.authentication.AuthenticationProvider
@@ -218,14 +220,29 @@ class DefaultSecurityConfig {
 
     @Bean
     fun tokenGenerator(
-        jwkSource: JWKSource<SecurityContext>,
+        signingKeys: SigningKeys,
         tokenCustomizer: OAuth2TokenCustomizer<JwtEncodingContext>,
     ): OAuth2TokenGenerator<*> {
-        val jwtGenerator = JwtGenerator(NimbusJwtEncoder(jwkSource))
+        val jwtGenerator = JwtGenerator(NimbusJwtEncoder(signingKeys.signingSource()))
         jwtGenerator.setJwtCustomizer(tokenCustomizer)
         val refreshTokenGenerator: OAuth2TokenGenerator<OAuth2RefreshToken> = CustomRefreshTokenGenerator()
         return DelegatingOAuth2TokenGenerator(jwtGenerator, refreshTokenGenerator)
     }
+
+    @Bean
+    fun signingKeys(
+        authorizationProperties: AuthorizationProperties,
+        resources: ResourceLoader,
+    ): SigningKeys =
+        SigningKeys.load(
+            authorizationProperties.signingKeys,
+            resources,
+            requireKeys = authorizationProperties.store == StoreType.VALKEY,
+        )
+
+    /** Every key, for the JWKS endpoint and the decoders; replaces the key Boot would generate. */
+    @Bean
+    fun jwkSource(signingKeys: SigningKeys): JWKSource<SecurityContext> = signingKeys.publishedSource()
 
     @Bean
     fun corsConfigurationSource(authorizationProperties: AuthorizationProperties): CorsConfigurationSource {
@@ -295,7 +312,7 @@ class DefaultSecurityConfig {
 
                 val clientBuilder =
                     RegisteredClient
-                        .withId(UUID.randomUUID().toString())
+                        .withId(UUID.nameUUIDFromBytes(clientName.toByteArray()).toString())
                         .clientId(clientName)
                         .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                         .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)

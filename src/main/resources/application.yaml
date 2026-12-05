@@ -39,6 +39,22 @@ qsp.authorization:
       access-token-time-to-live: 3
       refresh-token-time-to-live: 720
       user-api-access: true
+  # Where the OAuth2 authorizations and the HTTP sessions live: memory (default, lost on restart) or valkey.
+  # store: valkey
+
+# Valkey connection, only used with qsp.authorization.store=valkey (the standard Spring Redis properties,
+# e.g. SPRING_DATA_REDIS_HOST, SPRING_DATA_REDIS_PORT, SPRING_DATA_REDIS_PASSWORD). The service does not start
+# when Valkey does not answer a PING. Unset, Spring uses host localhost, port 6379 and no password.
+# The timeouts below are ignored with the memory store (the Redis auto-configuration is off, see
+# ValkeyAutoConfigurationFilter).
+spring.data.redis:
+  connect-timeout: 5s
+  timeout: 2s
+#   host: localhost
+#   port: 6379
+#   username:
+#   password: valkeypass
+#   ssl.enabled: false
 
 qsp.password-policy:
   min-length: 12

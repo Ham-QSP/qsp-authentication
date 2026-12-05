@@ -1,0 +1,2 @@
+org.springframework.boot.autoconfigure.AutoConfigurationImportFilter=\
+fr.f4fez.authorizationserver.authorization.ValkeyAutoConfigurationFilter

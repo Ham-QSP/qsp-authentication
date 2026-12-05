@@ -16,10 +16,13 @@ package fr.f4fez.authorizationserver.user
 
 import fr.f4fez.authorizationserver.authentication.LoginAttemptLimiter
 import fr.f4fez.authorizationserver.authentication.ThrottledDaoAuthenticationProvider
+import fr.f4fez.authorizationserver.authorization.UserAccessRevoker
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException
 import java.time.LocalDateTime
 import java.util.UUID
@@ -31,6 +34,7 @@ class UserService(
     private val authorityRepository: AuthorityRepository,
     private val passwordPolicy: PasswordPolicy,
     private val loginAttemptLimiter: LoginAttemptLimiter,
+    private val accessRevoker: UserAccessRevoker,
 ) {
     companion object {
         private const val DEFAULT_AUTHORITY = "ROLE_USER"
@@ -135,7 +139,11 @@ class UserService(
                 passwordChangedAt = if (request.password != null) LocalDateTime.now() else existing.passwordChangedAt,
                 authorities = request.roles?.mapTo(mutableSetOf(), ::UserAuthority) ?: existing.authorities,
             )
-        return userRepository.save(updated)
+        val saved = userRepository.save(updated)
+        if ((existing.enabled && !request.enabled) || request.password != null) {
+            afterCommit { accessRevoker.revoke(saved.username) }
+        }
+        return saved
     }
 
     fun changePassword(
@@ -179,10 +187,9 @@ class UserService(
     }
 
     fun delete(id: UUID) {
-        if (!userRepository.existsById(id)) {
-            throw ResponseStatusException(HttpStatus.NOT_FOUND, "User '$id' not found")
-        }
+        val user = findById(id)
         userRepository.deleteById(id)
+        afterCommit { accessRevoker.revokeAndForgetConsents(user.username) }
     }
 
     private fun storePassword(
@@ -196,6 +203,23 @@ class UserService(
                 passwordChangedAt = LocalDateTime.now(),
             ),
         )
+        afterCommit { accessRevoker.revoke(user.username) }
+    }
+
+    /**
+     * Runs [action] once the surrounding transaction has committed, or at once when there is none. A transaction that
+     * rolls back runs nothing: the change did not happen.
+     */
+    private fun afterCommit(action: () -> Unit) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                object : TransactionSynchronization {
+                    override fun afterCommit() = action()
+                },
+            )
+        } else {
+            action()
+        }
     }
 
     private fun requireKnownRoles(roles: Set<String>) {

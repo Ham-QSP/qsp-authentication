@@ -14,8 +14,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
  */
 package fr.f4fez.authorizationserver.registration
 
-import com.nimbusds.jose.jwk.source.JWKSource
-import com.nimbusds.jose.proc.SecurityContext
+import fr.f4fez.authorizationserver.authorization.SigningKeys
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
@@ -31,7 +30,7 @@ import java.util.UUID
  */
 @Component
 class InternalTokenIssuer(
-    jwkSource: JWKSource<SecurityContext>,
+    signingKeys: SigningKeys,
     private val properties: SignalingProperties,
     private val clock: Clock,
 ) {
@@ -39,7 +38,7 @@ class InternalTokenIssuer(
         const val ROLE = "SYS_AUTH"
     }
 
-    private val encoder = NimbusJwtEncoder(jwkSource)
+    private val encoder = NimbusJwtEncoder(signingKeys.signingSource())
 
     fun issue(): String {
         val now = clock.instant()

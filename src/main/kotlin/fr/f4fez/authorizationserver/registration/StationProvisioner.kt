@@ -18,8 +18,11 @@ import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory
+import org.springframework.security.oauth2.jwt.JwtException
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.json.JsonMapper
 import java.net.http.HttpClient
 import java.time.Duration
@@ -68,18 +71,37 @@ class StationProvisioner(
                 }
 
                 station.status == CONFLICT -> {
-                    val stationId = mapper.readTree(station.body).get("stationId").asString()
-                    success(post("/station/$stationId/grant", grant(callsign)), callsign)
+                    val stationId = mapper.readTree(station.body).get("stationId")?.asString()
+                    if (stationId == null) {
+                        logger.warn(
+                            "Station of {} could not be provisioned: no stationId in the conflict answer",
+                            callsign,
+                        )
+                        false
+                    } else {
+                        success(post("/station/$stationId/grant", grant(callsign)), callsign)
+                    }
                 }
 
                 else -> {
                     success(station, callsign)
                 }
             }
-        } catch (e: Exception) {
-            logger.warn("Station of {} could not be provisioned: {}", callsign, e.message)
-            false
+        } catch (e: RestClientException) {
+            failed(callsign, e)
+        } catch (e: JacksonException) {
+            failed(callsign, e)
+        } catch (e: JwtException) {
+            failed(callsign, e)
         }
+
+    private fun failed(
+        callsign: String,
+        e: Exception,
+    ): Boolean {
+        logger.warn("Station of {} could not be provisioned: {}", callsign, e.message)
+        return false
+    }
 
     private fun grant(callsign: String) = mapOf("subject" to callsign, "role" to "OWNER")
 

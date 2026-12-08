@@ -94,7 +94,11 @@ class SignupDisabledTest {
         vararg params: Pair<String, String>,
     ): ResultActions {
         val session = MockHttpSession()
-        val html = mockMvc.perform(get("/login").session(session)).andReturn().response.contentAsString
+        val html =
+            mockMvc
+                .perform(get("/login").session(session))
+                .andReturn()
+                .response.contentAsString
         val token = assertNotNull(Regex("""name="_csrf"[^>]*value="([^"]+)"""").find(html)).groupValues[1]
         return mockMvc.perform(
             post(path)
@@ -105,7 +109,8 @@ class SignupDisabledTest {
         )
     }
 
-    private fun registrationCount() = jdbcTemplate.queryForObject("select count(*) from qsp_auth_registrations", Int::class.java)
+    private fun registrationCount() =
+        jdbcTemplate.queryForObject("select count(*) from qsp_auth_registrations", Int::class.java)
 
     @Test
     fun `the signup page shows that registration is not possible instead of the form`() {

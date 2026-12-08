@@ -20,6 +20,7 @@ import org.springframework.context.MessageSource
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Controller
+import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -92,6 +93,10 @@ class RegistrationController(
             .addObject("callsign", callsign)
             .addObject("info", message("signup.verify.resent"))
     }
+
+    /** Raised by RegistrationGate for any /signup request while registration is closed. */
+    @ExceptionHandler(RegistrationClosedException::class)
+    fun closed(): ModelAndView = ModelAndView("signup-closed", HttpStatus.FORBIDDEN)
 
     private fun formWithError(
         callsign: String,

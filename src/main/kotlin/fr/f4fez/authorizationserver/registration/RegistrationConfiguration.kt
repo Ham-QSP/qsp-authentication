@@ -18,6 +18,8 @@ import fr.f4fez.authorizationserver.passwordreset.PasswordResetProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration
 import org.springframework.scheduling.annotation.EnableScheduling
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 
 @Configuration
 @EnableScheduling
@@ -27,4 +29,10 @@ import org.springframework.scheduling.annotation.EnableScheduling
     SignalingProperties::class,
     PasswordResetProperties::class,
 )
-class RegistrationConfiguration
+class RegistrationConfiguration(
+    private val registrationProperties: RegistrationProperties,
+) : WebMvcConfigurer {
+    override fun addInterceptors(registry: InterceptorRegistry) {
+        registry.addInterceptor(RegistrationGate(registrationProperties)).addPathPatterns("/signup", "/signup/**")
+    }
+}

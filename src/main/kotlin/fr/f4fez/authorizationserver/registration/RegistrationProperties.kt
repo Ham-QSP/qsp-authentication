@@ -19,6 +19,11 @@ import java.time.Duration
 
 @ConfigurationProperties(prefix = "qsp.registration")
 class RegistrationProperties {
+    /**
+     * Whether visitors can register themselves. When false the registration code stays in place, but every
+     * /signup page and submission is refused with a message, and nothing is created or sent.
+     */
+    var enabled: Boolean = true
     var codeTtl: Duration = Duration.ofMinutes(15)
     var maxAttempts: Int = 5
     var maxSendsPerHour: Int = 3

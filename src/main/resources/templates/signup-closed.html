@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(#{signup.title}, ~{::content})}">
+<body>
+<div th:fragment="content">
+    <th:block th:replace="~{fragments/layout :: alert('warning', #{signup.closed.message})}"></th:block>
+    <p class="auth-actions"><a th:href="@{/login}" th:text="#{signup.closed.sign-in}">Back to sign in</a></p>
+</div>
+</body>
+</html>

@@ -22,6 +22,30 @@ Start the application with:
 mvn spring-boot:run -f pom.xml
 ```
 
+# Self-registration
+
+Visitors create their own account at `/signup`: they give a callsign, an email and a password, then enter the 6-digit
+code mailed to them at `/signup/verify`. The mail server is the one of the forgotten password (see below), and the
+station of the new user is created in the signaling service (`qsp.signaling.*`).
+
+Self-registration can be closed with `qsp.registration.enabled=false` (`QSP_REGISTRATION_ENABLED=false`). Nothing is
+removed: the code, the settings and the pending registrations stay as they are. Every page and submission of
+`/signup` (the form, the verification, the new code) then answers `403` with the message "Registration is not
+possible at the moment." and a link back to the sign-in page. Nothing is created and no mail is sent, and a code
+already sent can no longer be used. The "Sign up" button of the web portal leads to that message. Accounts created
+by an administrator, the sign-in and the forgotten password are not affected.
+
+Settings, with their defaults:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `qsp.registration.enabled` | `true` | `false` closes the self-registration (a message is shown) |
+| `qsp.registration.code-ttl` | `15m` | Lifetime of a code |
+| `qsp.registration.max-attempts` | `5` | Wrong codes before the registration is cancelled |
+| `qsp.registration.max-sends-per-hour` | `3` | Codes per hour, per callsign and per email |
+| `qsp.registration.resend-interval` | `60s` | Minimum delay between two sends for one registration |
+| `qsp.registration.retention` | `24h` | Age after which registrations and send history are purged |
+
 # Forgotten password
 
 The login page links to `/password/forgot`. The user gives their callsign and, if the account is enabled and has a

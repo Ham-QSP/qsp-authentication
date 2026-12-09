@@ -68,6 +68,13 @@ class RegistrationService(
             )
     }
 
+    /** Defense in depth: the web layer already refuses /signup when registration is closed. */
+    private fun requireOpen() {
+        if (!properties.enabled) {
+            throw RegistrationClosedException()
+        }
+    }
+
     private val logger = LoggerFactory.getLogger(RegistrationService::class.java)
     private val random = SecureRandom()
 
@@ -77,6 +84,7 @@ class RegistrationService(
         email: String,
         password: String,
     ) {
+        requireOpen()
         val normalizedCallsign = Usernames.normalize(callsign)
         val normalizedEmail = Emails.normalize(email)
         if (!Callsigns.isValid(normalizedCallsign)) {
@@ -124,6 +132,7 @@ class RegistrationService(
 
     @Transactional
     fun resend(callsign: String) {
+        requireOpen()
         val normalizedCallsign = Usernames.normalize(callsign)
         val registration = registrations.findByNormalizedCallsign(normalizedCallsign) ?: return
         val now = now()
@@ -154,6 +163,7 @@ class RegistrationService(
         callsign: String,
         code: String,
     ): VerifyResult {
+        requireOpen()
         val registration =
             registrations.findByNormalizedCallsign(Usernames.normalize(callsign)) ?: return VerifyResult.Invalid
         if (registration.codeExpiresAt.isBefore(now())) {

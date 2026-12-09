@@ -71,6 +71,8 @@ qsp.mail:
   from: noreply@localhost
 
 qsp.registration:
+  # Set to false to close self-registration: /signup then only shows a message (nothing is created or sent)
+  enabled: true
   code-ttl: 15m
   max-attempts: 5
   max-sends-per-hour: 3

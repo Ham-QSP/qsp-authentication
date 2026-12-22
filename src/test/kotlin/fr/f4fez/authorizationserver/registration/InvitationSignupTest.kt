@@ -41,6 +41,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
 import org.testcontainers.containers.PostgreSQLContainer
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -283,6 +284,80 @@ class InvitationSignupTest {
         submit("/signup/resend", "callsign" to "F4INL", "invitation" to "code-L")
             .andExpect(status().isForbidden)
             .andExpect(content().string(containsString("This invitation is no longer valid")))
+    }
+
+    @Test
+    fun `a validation for another callsign than the one of the invitation is refused`() {
+        checker.accept("code-M", "F4INM")
+
+        assertEquals(VerifyResult.Invalid, registrationService.verify("F4OTHER", "123456", "code-M"))
+        assertEquals(listOf("code-M"), checker.calls)
+    }
+
+    @Test
+    fun `a blank invitation is like no invitation for the service`() {
+        assertFailsWith<RegistrationClosedException> {
+            registrationService.request("F4INN", "f4inn@example.org", password, "  ")
+        }
+        assertFailsWith<RegistrationClosedException> { registrationService.verify("F4INN", "123456", "  ") }
+        assertFailsWith<RegistrationClosedException> { registrationService.resend("F4INN", "  ") }
+        assertTrue(checker.calls.isEmpty())
+    }
+
+    @Test
+    fun `a password mismatch keeps the form with a link invitation and its hidden field`() {
+        checker.accept("code-O")
+
+        submit(
+            "/signup",
+            "callsign" to "F4INO",
+            "email" to "f4ino@example.org",
+            "password" to password,
+            "confirmPassword" to "${password}x",
+            "invitation" to "code-O",
+        ).andExpect(status().isBadRequest)
+            .andExpect(content().string(containsString("value=\"F4INO\"")))
+            .andExpect(content().string(containsString("value=\"code-O\"")))
+            .andExpect(content().string(not(containsString("readonly"))))
+    }
+
+    @Test
+    fun `a password mismatch with a callsign invitation shows the locked callsign of the invitation`() {
+        checker.accept("code-P", "F4INP")
+
+        submit(
+            "/signup",
+            "callsign" to "F4WRONG",
+            "email" to "f4inp@example.org",
+            "password" to password,
+            "confirmPassword" to "${password}x",
+            "invitation" to "code-P",
+        ).andExpect(status().isBadRequest)
+            .andExpect(content().string(containsString("value=\"F4INP\"")))
+            .andExpect(content().string(containsString("readonly")))
+    }
+
+    @Test
+    fun `a password mismatch with an invitation that is not valid shows the typed callsign unlocked`() {
+        submit(
+            "/signup",
+            "callsign" to "F4INQ",
+            "email" to "f4inq@example.org",
+            "password" to password,
+            "confirmPassword" to "${password}x",
+            "invitation" to "nope",
+        ).andExpect(status().isBadRequest)
+            .andExpect(content().string(containsString("value=\"F4INQ\"")))
+            .andExpect(content().string(not(containsString("readonly"))))
+    }
+
+    @Test
+    fun `a blank invitation on the signup page is not checked and imposes nothing`() {
+        mockMvc
+            .perform(get("/signup").param("invitation", "  "))
+            .andExpect(status().isOk)
+            .andExpect(content().string(not(containsString("readonly"))))
+        assertTrue(checker.calls.isEmpty())
     }
 
     companion object {

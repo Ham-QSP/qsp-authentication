@@ -15,6 +15,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.authorizationserver.registration
 
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
@@ -31,11 +32,13 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
 import org.testcontainers.containers.PostgreSQLContainer
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -64,6 +67,9 @@ class InvitationOpenSignupTest {
 
     @Autowired
     lateinit var checker: FakeInvitationChecker
+
+    @Autowired
+    lateinit var registrationService: RegistrationService
 
     private val mockMvc: MockMvc by lazy {
         MockMvcBuilders
@@ -105,6 +111,65 @@ class InvitationOpenSignupTest {
 
         assertNotNull(mailer.lastCodeFor("F4OPA"))
         assertTrue(checker.calls.isEmpty(), "signup must not depend on signaling when it is open")
+    }
+
+    @Test
+    fun `a callsign invitation is ignored too, any callsign signs up and the invitation is not carried`() {
+        checker.accept("code-imposing", "F4IMPOSED")
+        val session = MockHttpSession()
+        val html =
+            mockMvc
+                .perform(get("/signup").session(session))
+                .andReturn()
+                .response.contentAsString
+        val token = assertNotNull(Regex("""name="_csrf"[^>]*value="([^"]+)"""").find(html)).groupValues[1]
+
+        mockMvc
+            .perform(
+                post("/signup")
+                    .session(session)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .param("_csrf", token)
+                    .param("callsign", "F4OPB")
+                    .param("email", "f4opb@example.org")
+                    .param("password", "Str0ng!Passw0rd")
+                    .param("confirmPassword", "Str0ng!Passw0rd")
+                    .param("invitation", "code-imposing"),
+            ).andExpect(status().is3xxRedirection)
+            .andExpect(redirectedUrl("/signup/verify?callsign=F4OPB"))
+
+        assertNotNull(mailer.lastCodeFor("F4OPB"))
+        assertTrue(checker.calls.isEmpty())
+    }
+
+    @Test
+    fun `the pages ignore the invitation with no lock, no hidden field, no call to signaling`() {
+        checker.accept("code-imposing", "F4IMPOSED")
+
+        mockMvc
+            .perform(get("/signup").param("invitation", "code-imposing"))
+            .andExpect(status().isOk)
+            .andExpect(content().string(not(containsString("readonly"))))
+            .andExpect(content().string(not(containsString("F4IMPOSED"))))
+        mockMvc
+            .perform(get("/signup").param("invitation", " "))
+            .andExpect(status().isOk)
+        mockMvc
+            .perform(get("/signup/verify").param("callsign", "F4OPC").param("invitation", "code-imposing"))
+            .andExpect(status().isOk)
+            .andExpect(content().string(not(containsString("value=\"code-imposing\""))))
+
+        assertTrue(checker.calls.isEmpty())
+    }
+
+    @Test
+    fun `the service ignores the invitation when verifying and resending`() {
+        checker.accept("code-imposing", "F4IMPOSED")
+
+        assertEquals(VerifyResult.Invalid, registrationService.verify("F4OPD", "123456", "code-imposing"))
+        registrationService.resend("F4OPD", "code-imposing")
+
+        assertTrue(checker.calls.isEmpty())
     }
 
     companion object {

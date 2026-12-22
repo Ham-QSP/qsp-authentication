@@ -101,6 +101,30 @@ class SignupPromptTest {
     }
 
     @Test
+    fun `prompt create among other prompt values still goes to the signup page`() {
+        authorize(MockHttpSession(), "login create").andExpect(redirectedUrl("/signup"))
+    }
+
+    @Test
+    fun `another prompt value goes to the login page even with an invitation`() {
+        authorize(MockHttpSession(), "login", "ab-CD_12").andExpect(redirectedUrl("/login"))
+    }
+
+    @Test
+    fun `an empty invitation is not handed to the signup page`() {
+        authorize(MockHttpSession(), "create", "").andExpect(redirectedUrl("/signup"))
+    }
+
+    @Test
+    fun `an invitation with non ascii and reserved characters is url encoded`() {
+        authorize(
+            MockHttpSession(),
+            "create",
+            "é/?=#",
+        ).andExpect(redirectedUrl("/signup?invitation=%C3%A9%2F%3F%3D%23"))
+    }
+
+    @Test
     fun `an invitation without prompt create is not used`() {
         authorize(MockHttpSession(), null, "ab-CD_12").andExpect(redirectedUrl("/login"))
     }

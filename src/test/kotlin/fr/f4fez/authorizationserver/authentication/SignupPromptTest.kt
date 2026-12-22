@@ -61,6 +61,7 @@ class SignupPromptTest {
     private fun authorize(
         session: MockHttpSession,
         prompt: String?,
+        invitation: String? = null,
     ) = mockMvc.perform(
         get("/oauth2/authorize")
             .session(session)
@@ -71,7 +72,8 @@ class SignupPromptTest {
             .queryParam("state", "state_1")
             .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
             .queryParam("code_challenge_method", "S256")
-            .apply { prompt?.let { queryParam("prompt", it) } },
+            .apply { prompt?.let { queryParam("prompt", it) } }
+            .apply { invitation?.let { queryParam("invitation", it) } },
     )
 
     @Test
@@ -86,6 +88,21 @@ class SignupPromptTest {
         authorize(session, "create").andExpect(status().isFound).andExpect(redirectedUrl("/signup"))
 
         assertNotNull(session.getAttribute("SPRING_SECURITY_SAVED_REQUEST"))
+    }
+
+    @Test
+    fun `prompt create with an invitation hands the invitation to the signup page`() {
+        val session = MockHttpSession()
+
+        authorize(session, "create", "ab-CD_12").andExpect(redirectedUrl("/signup?invitation=ab-CD_12"))
+        authorize(MockHttpSession(), "create", "a b&c").andExpect(redirectedUrl("/signup?invitation=a+b%26c"))
+
+        assertNotNull(session.getAttribute("SPRING_SECURITY_SAVED_REQUEST"))
+    }
+
+    @Test
+    fun `an invitation without prompt create is not used`() {
+        authorize(MockHttpSession(), null, "ab-CD_12").andExpect(redirectedUrl("/login"))
     }
 
     @Test

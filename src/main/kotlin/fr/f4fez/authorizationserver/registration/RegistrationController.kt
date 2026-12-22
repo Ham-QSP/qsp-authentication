@@ -16,6 +16,7 @@ package fr.f4fez.authorizationserver.registration
 
 import fr.f4fez.authorizationserver.user.Usernames
 import io.swagger.v3.oas.annotations.Hidden
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.context.MessageSource
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.http.HttpStatus
@@ -36,10 +37,30 @@ import org.springframework.web.servlet.ModelAndView
 @RequestMapping("/signup")
 class RegistrationController(
     private val registrationService: RegistrationService,
+    private val invitationChecker: InvitationChecker,
+    private val properties: RegistrationProperties,
     private val messageSource: MessageSource,
 ) {
+    /**
+     * With an invitation and registration closed, the invitation is checked here to show the form or the
+     * refusal; the callsign it imposes is prefilled and read-only. Open registration ignores invitations.
+     */
     @GetMapping
-    fun form(): ModelAndView = ModelAndView("signup")
+    fun form(
+        @RequestParam(required = false) invitation: String?,
+    ): ModelAndView {
+        if (invitation.isNullOrBlank() || properties.enabled) {
+            return ModelAndView("signup")
+        }
+        val check = invitationChecker.check(invitation)
+        if (check !is InvitationCheck.Valid) {
+            throw RegistrationClosedException()
+        }
+        return ModelAndView("signup")
+            .addObject("invitation", invitation)
+            .addObject("callsign", check.callsign)
+            .addObject("callsignLocked", check.callsign != null)
+    }
 
     @PostMapping
     fun register(
@@ -47,29 +68,36 @@ class RegistrationController(
         @RequestParam(defaultValue = "") email: String,
         @RequestParam(defaultValue = "") password: String,
         @RequestParam(defaultValue = "") confirmPassword: String,
+        @RequestParam(required = false) invitation: String?,
     ): ModelAndView {
         if (password != confirmPassword) {
-            return formWithError(callsign, email, message("signup.error.mismatch"))
+            return formWithError(callsign, email, message("signup.error.mismatch"), invitation)
         }
         try {
-            registrationService.request(callsign, email, password)
+            registrationService.request(callsign, email, password, invitation)
+        } catch (e: RegistrationClosedException) {
+            throw e
         } catch (e: ResponseStatusException) {
-            return formWithError(callsign, email, e.reason)
+            return formWithError(callsign, email, e.reason, invitation)
         }
-        return ModelAndView("redirect:/signup/verify").addObject("callsign", Usernames.normalize(callsign))
+        return ModelAndView("redirect:/signup/verify")
+            .addObject("callsign", Usernames.normalize(callsign))
+            .apply { carriedInvitation(invitation)?.let { addObject("invitation", it) } }
     }
 
     @GetMapping("/verify")
     fun verifyForm(
         @RequestParam(defaultValue = "") callsign: String,
-    ): ModelAndView = ModelAndView("signup-verify").addObject("callsign", callsign)
+        @RequestParam(required = false) invitation: String?,
+    ): ModelAndView = verifyPage(callsign, invitation)
 
     @PostMapping("/verify")
     fun verify(
         @RequestParam(defaultValue = "") callsign: String,
         @RequestParam(defaultValue = "") code: String,
+        @RequestParam(required = false) invitation: String?,
     ): ModelAndView =
-        when (val result = registrationService.verify(callsign, code)) {
+        when (val result = registrationService.verify(callsign, code, invitation)) {
             is VerifyResult.Created -> {
                 ModelAndView("signup-done")
                     .addObject("callsign", result.callsign)
@@ -77,8 +105,7 @@ class RegistrationController(
             }
 
             VerifyResult.Invalid -> {
-                ModelAndView("signup-verify", HttpStatus.BAD_REQUEST)
-                    .addObject("callsign", callsign)
+                verifyPage(callsign, invitation, HttpStatus.BAD_REQUEST)
                     .addObject("error", message("signup.verify.invalid"))
             }
         }
@@ -86,27 +113,52 @@ class RegistrationController(
     @PostMapping("/resend")
     fun resend(
         @RequestParam(defaultValue = "") callsign: String,
+        @RequestParam(required = false) invitation: String?,
     ): ModelAndView {
-        registrationService.resend(callsign)
+        registrationService.resend(callsign, invitation)
         // Same answer whether or not a registration is pending
-        return ModelAndView("signup-verify")
-            .addObject("callsign", callsign)
+        return verifyPage(callsign, invitation)
             .addObject("info", message("signup.verify.resent"))
     }
 
-    /** Raised by RegistrationGate for any /signup request while registration is closed. */
+    /**
+     * Raised by RegistrationGate for any /signup request while registration is closed, and by the service when
+     * the invitation that was supplied is not usable: the page then says so.
+     */
     @ExceptionHandler(RegistrationClosedException::class)
-    fun closed(): ModelAndView = ModelAndView("signup-closed", HttpStatus.FORBIDDEN)
+    fun closed(request: HttpServletRequest): ModelAndView =
+        ModelAndView("signup-closed", HttpStatus.FORBIDDEN)
+            .addObject("invitationRefused", !request.getParameter("invitation").isNullOrEmpty())
+
+    /** The invitation only matters, and is only carried between pages, while registration is closed. */
+    private fun carriedInvitation(invitation: String?): String? =
+        invitation?.takeIf { it.isNotEmpty() && !properties.enabled }
+
+    private fun verifyPage(
+        callsign: String,
+        invitation: String?,
+        status: HttpStatus = HttpStatus.OK,
+    ): ModelAndView =
+        ModelAndView("signup-verify", status)
+            .addObject("callsign", callsign)
+            .addObject("invitation", carriedInvitation(invitation))
 
     private fun formWithError(
         callsign: String,
         email: String,
         error: String?,
-    ): ModelAndView =
-        ModelAndView("signup", HttpStatus.BAD_REQUEST)
-            .addObject("callsign", callsign)
+        invitation: String?,
+    ): ModelAndView {
+        val carried = carriedInvitation(invitation)
+        // The form shows the callsign the invitation imposes, not the one that was typed
+        val imposed = carried?.let { (invitationChecker.check(it) as? InvitationCheck.Valid)?.callsign }
+        return ModelAndView("signup", HttpStatus.BAD_REQUEST)
+            .addObject("callsign", imposed ?: callsign)
+            .addObject("callsignLocked", imposed != null)
             .addObject("email", email)
+            .addObject("invitation", carried)
             .addObject("error", error)
+    }
 
     private fun message(code: String): String = messageSource.getMessage(code, null, LocaleContextHolder.getLocale())
 }

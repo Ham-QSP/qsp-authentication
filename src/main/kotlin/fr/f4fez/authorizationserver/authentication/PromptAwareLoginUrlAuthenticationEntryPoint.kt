@@ -18,11 +18,14 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.security.core.AuthenticationException
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 /**
  * Sends an anonymous authorization request to the login page, or to the signup page when the client
  * asked for it with `prompt=create` (OpenID Connect initiating user registration). The authorization
  * request is saved in the session either way, so the sign-in that follows the signup resumes it.
+ * An `invitation` parameter is handed to the signup page, which accepts it when registration is closed.
  */
 class PromptAwareLoginUrlAuthenticationEntryPoint(
     loginFormUrl: String,
@@ -34,7 +37,12 @@ class PromptAwareLoginUrlAuthenticationEntryPoint(
         exception: AuthenticationException,
     ): String =
         if (request.getParameter("prompt")?.split(' ')?.contains("create") == true) {
-            signupUrl
+            val invitation = request.getParameter("invitation")
+            if (invitation.isNullOrEmpty()) {
+                signupUrl
+            } else {
+                "$signupUrl?invitation=${URLEncoder.encode(invitation, StandardCharsets.UTF_8)}"
+            }
         } else {
             super.determineUrlToUseForThisRequest(request, response, exception)
         }

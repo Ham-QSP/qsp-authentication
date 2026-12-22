@@ -72,7 +72,7 @@ class SignalingInvitationChecker(
             val (status, body) =
                 client
                     .post()
-                    .uri("/internal/invitation/check")
+                    .uri("/invitation/check")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer ${tokenIssuer.issue()}")
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(mapper.writeValueAsString(mapOf("code" to code)))

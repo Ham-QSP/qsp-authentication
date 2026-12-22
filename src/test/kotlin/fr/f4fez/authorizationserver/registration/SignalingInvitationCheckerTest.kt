@@ -57,7 +57,7 @@ class SignalingInvitationCheckerTest {
 
         val call = calls.single()
         assertEquals("POST", call.method)
-        assertEquals("/internal/invitation/check", call.path)
+        assertEquals("/invitation/check", call.path)
         assertTrue(call.authorization!!.startsWith("Bearer ey"))
         assertEquals("abc-DEF_123", mapper.readTree(call.body).get("code").asString())
     }

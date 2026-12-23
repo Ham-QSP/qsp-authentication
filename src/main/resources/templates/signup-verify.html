@@ -7,6 +7,7 @@
     <th:block th:if="${error}"><th:block th:replace="~{fragments/layout :: alert('error', ${error})}"></th:block></th:block>
     <th:block th:if="${info}"><th:block th:replace="~{fragments/layout :: alert('info', ${info})}"></th:block></th:block>
     <form method="post" th:action="@{/signup/verify}" class="auth-form">
+        <input type="hidden" name="invitation" th:if="${invitation}" th:value="${invitation}">
         <label for="callsign" th:text="#{signup.callsign}">Callsign</label>
         <input type="text" id="callsign" name="callsign" th:value="${callsign}" autocomplete="username" autocapitalize="characters" required>
         <label for="code" th:text="#{signup.verify.code}">Code</label>

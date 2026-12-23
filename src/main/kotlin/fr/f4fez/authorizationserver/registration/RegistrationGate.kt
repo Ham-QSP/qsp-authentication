@@ -21,6 +21,7 @@ import org.springframework.web.servlet.HandlerInterceptor
 /**
  * Stops every request to /signup when self-registration is turned off, before the controller runs: the
  * controller then shows the message. One place for all the pages and submissions, present and future.
+ * Requests with an invitation parameter go through: the invitation is checked by the service.
  */
 class RegistrationGate(
     private val properties: RegistrationProperties,
@@ -30,7 +31,8 @@ class RegistrationGate(
         response: HttpServletResponse,
         handler: Any,
     ): Boolean {
-        if (!properties.enabled) {
+        // A request that carries an invitation is judged by the service, which checks the code
+        if (!properties.enabled && request.getParameter("invitation").isNullOrEmpty()) {
             throw RegistrationClosedException()
         }
         return true

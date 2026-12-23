@@ -56,6 +56,7 @@ class RegistrationService(
     private val mailer: RegistrationMailer,
     private val stationProvisioner: StationProvisioner,
     private val properties: RegistrationProperties,
+    private val invitationChecker: InvitationChecker,
     private val clock: Clock,
 ) {
     private companion object {
@@ -68,11 +69,17 @@ class RegistrationService(
             )
     }
 
-    /** Defense in depth: the web layer already refuses /signup when registration is closed. */
-    private fun requireOpen() {
-        if (!properties.enabled) {
-            throw RegistrationClosedException()
+    /**
+     * Defense in depth: the web layer already refuses /signup when registration is closed without invitation.
+     * Open registration ignores any invitation. Closed registration needs a valid one.
+     * @return the callsign the invitation imposes, null when none
+     */
+    private fun requireOpen(invitation: String?): String? {
+        if (properties.enabled) {
+            return null
         }
+        val check = if (invitation.isNullOrBlank()) InvitationCheck.Invalid else invitationChecker.check(invitation)
+        return (check as? InvitationCheck.Valid ?: throw RegistrationClosedException()).callsign
     }
 
     private val logger = LoggerFactory.getLogger(RegistrationService::class.java)
@@ -83,9 +90,13 @@ class RegistrationService(
         callsign: String,
         email: String,
         password: String,
+        invitation: String? = null,
     ) {
-        requireOpen()
+        val imposedCallsign = requireOpen(invitation)
         val normalizedCallsign = Usernames.normalize(callsign)
+        if (imposedCallsign != null && normalizedCallsign != Usernames.normalize(imposedCallsign)) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "This invitation is for another callsign")
+        }
         val normalizedEmail = Emails.normalize(email)
         if (!Callsigns.isValid(normalizedCallsign)) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "This is not a valid callsign")
@@ -131,8 +142,11 @@ class RegistrationService(
     }
 
     @Transactional
-    fun resend(callsign: String) {
-        requireOpen()
+    fun resend(
+        callsign: String,
+        invitation: String? = null,
+    ) {
+        requireOpen(invitation)
         val normalizedCallsign = Usernames.normalize(callsign)
         val registration = registrations.findByNormalizedCallsign(normalizedCallsign) ?: return
         val now = now()
@@ -162,8 +176,19 @@ class RegistrationService(
     fun verify(
         callsign: String,
         code: String,
+        invitation: String? = null,
     ): VerifyResult {
-        requireOpen()
+        val imposedCallsign =
+            try {
+                requireOpen(invitation)
+            } catch (e: RegistrationClosedException) {
+                // An invitation that stopped being valid since the request is a refused validation, like a bad code
+                if (invitation.isNullOrBlank()) throw e
+                return VerifyResult.Invalid
+            }
+        if (imposedCallsign != null && Usernames.normalize(callsign) != Usernames.normalize(imposedCallsign)) {
+            return VerifyResult.Invalid
+        }
         val registration =
             registrations.findByNormalizedCallsign(Usernames.normalize(callsign)) ?: return VerifyResult.Invalid
         if (registration.codeExpiresAt.isBefore(now())) {

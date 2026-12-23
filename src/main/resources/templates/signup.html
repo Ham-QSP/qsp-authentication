@@ -6,8 +6,9 @@
     <p th:text="#{signup.intro}">Your callsign is your login.</p>
     <th:block th:if="${error}"><th:block th:replace="~{fragments/layout :: alert('error', ${error})}"></th:block></th:block>
     <form method="post" th:action="@{/signup}" class="auth-form">
+        <input type="hidden" name="invitation" th:if="${invitation}" th:value="${invitation}">
         <label for="callsign" th:text="#{signup.callsign}">Callsign</label>
-        <input type="text" id="callsign" name="callsign" th:value="${callsign}" autocomplete="username" autocapitalize="characters" autofocus required>
+        <input type="text" id="callsign" name="callsign" th:value="${callsign}" th:readonly="${callsignLocked}" autocomplete="username" autocapitalize="characters" autofocus required>
         <label for="email" th:text="#{signup.email}">Email</label>
         <input type="email" id="email" name="email" th:value="${email}" autocomplete="email" required>
         <label for="password" th:text="#{signup.password}">Password</label>
@@ -16,7 +17,7 @@
         <input type="password" id="confirmPassword" name="confirmPassword" autocomplete="new-password" required>
         <button type="submit" th:text="#{signup.submit}">Sign up</button>
     </form>
-    <p class="auth-actions"><a th:href="@{/signup/verify}" th:text="#{signup.have-code}">I already have a code</a></p>
+    <p class="auth-actions"><a th:href="@{/signup/verify(invitation=${invitation})}" th:text="#{signup.have-code}">I already have a code</a></p>
 </div>
 </body>
 </html>
